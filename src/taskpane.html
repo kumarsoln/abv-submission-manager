@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ABV Submission Manager</title>
+  <link rel="stylesheet" href="taskpane.css">
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand-row">
+        <div class="brand-logo">AB</div>
+        <div class="brand-text">
+          <h1>ABV Submission Manager</h1>
+          <span class="brand-sub" id="hostStatusBadge">Offline Mode · Local Parser</span>
+        </div>
+      </div>
+      <nav class="tab-nav" role="tablist">
+        <button class="tab-btn active" data-tab="submission" role="tab">Submission Manager</button>
+        <button class="tab-btn" data-tab="projects" role="tab">Manage Projects</button>
+        <button class="tab-btn" data-tab="settings" role="tab">Settings</button>
+      </nav>
+    </header>
+
+    <!-- Toast / Status Banner -->
+    <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+    <!-- SECTION A: SUBMISSION MANAGER -->
+    <main id="tab-submission" class="tab-panel active">
+      <div class="toolbar">
+        <button id="btnRefreshAttachments" class="btn btn-secondary btn-sm">Refresh Attachments</button>
+        <label class="btn btn-secondary btn-sm file-upload-btn" title="Load a local CSV or XLSX file for preview or testing">
+          Load Local File
+          <input type="file" id="localFileInput" accept=".csv,.xlsx,.xls" multiple hidden>
+        </label>
+        <button id="btnQuickManageProjects" class="btn btn-ghost btn-sm">Manage Projects</button>
+        <button id="btnQuickAddProject" class="btn btn-ghost btn-sm">+ Add New Project</button>
+      </div>
+
+      <!-- Multiple Attachments Selector (isolated per attachment) -->
+      <div id="attachmentTabsContainer" class="attachment-tabs hidden"></div>
+
+      <!-- Empty State -->
+      <div id="emptyAttachmentState" class="card empty-card">
+        <div class="empty-title">No CSV or Excel attachment detected</div>
+        <p class="muted">Attach a <code>.csv</code> or <code>.xlsx</code> shot list to your Outlook email and click <strong>Refresh Attachments</strong>, or load a local file above.</p>
+      </div>
+
+      <!-- Active Attachment Workspace -->
+      <div id="submissionWorkspace" class="hidden">
+        <!-- Unknown Project Alert -->
+        <div id="unknownProjectAlert" class="alert alert-warn hidden">
+          <div class="alert-title">Unknown Project</div>
+          <p>Could not match this file using its filename or shot prefix. No recipients were selected.</p>
+          <button id="btnCreateFromAttachment" class="btn btn-primary btn-sm">Create New Project from This Attachment</button>
+        </div>
+
+        <!-- Ambiguous Match Alert -->
+        <div id="ambiguousMatchAlert" class="alert alert-info hidden">
+          <div class="alert-title">Multiple Project Rules Matched</div>
+          <p>Select the correct project rule for this attachment:</p>
+          <div id="ambiguousChoices" class="choice-pills"></div>
+        </div>
+
+        <!-- Detection Summary Card -->
+        <section class="card">
+          <div class="meta-grid">
+            <div class="meta-item">
+              <span class="meta-label">Detected Project</span>
+              <div class="meta-value-row">
+                <span id="dispDetectedProject" class="badge badge-primary">—</span>
+                <select id="selProjectOverride" class="select-compact" title="Override detected project"></select>
+              </div>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Attached File</span>
+              <span id="dispAttachedFile" class="meta-value mono">—</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Submission Type</span>
+              <select id="selSubmissionType" class="select-compact"></select>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Total Shot Count</span>
+              <span id="dispShotCount" class="badge badge-neutral">0</span>
+            </div>
+          </div>
+
+          <div class="inline-options">
+            <div id="worksheetPickerWrap" class="inline-field hidden">
+              <label for="selWorksheet">Worksheet:</label>
+              <select id="selWorksheet" class="select-compact"></select>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="chkStripExtensions">
+              <span>Remove .mov / .exr extensions</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Email Preview Card -->
+        <section class="card">
+          <div class="card-header-row">
+            <h2>Email Preview</h2>
+            <button id="btnGenerateEmail" class="btn btn-secondary btn-sm">Generate Email</button>
+          </div>
+
+          <div class="field-group">
+            <label for="prevTo">To</label>
+            <input type="text" id="prevTo" class="input" placeholder="No To recipients configured (configure in Manage Projects)">
+          </div>
+          <div class="field-group">
+            <label for="prevCc">CC</label>
+            <input type="text" id="prevCc" class="input" placeholder="No CC recipients configured">
+          </div>
+          <div class="field-group">
+            <label for="prevSubject">Subject</label>
+            <input type="text" id="prevSubject" class="input">
+          </div>
+          <div class="field-group">
+            <div class="label-row">
+              <label for="prevBody">Email Body Preview</label>
+              <span class="muted small">Existing Outlook signature will be preserved</span>
+            </div>
+            <textarea id="prevBody" class="textarea body-preview" rows="10"></textarea>
+          </div>
+
+          <div class="action-bar">
+            <button id="btnApplyToDraft" class="btn btn-primary">Apply to Draft</button>
+            <button id="btnCopyDraft" class="btn btn-secondary" title="Useful when handling multiple submission attachments in separate emails">Copy Draft</button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- SECTION B: MANAGE PROJECTS -->
+    <main id="tab-projects" class="tab-panel">
+      <div id="projectsListView">
+        <div class="toolbar">
+          <h2 class="section-title">Configured Projects</h2>
+          <button id="btnAddNewProject" class="btn btn-primary btn-sm">+ Add New Project</button>
+        </div>
+        <div id="projectsList" class="project-list"></div>
+      </div>
+
+      <!-- Project Editor Form -->
+      <div id="projectEditorView" class="hidden">
+        <div class="toolbar">
+          <button id="btnBackToProjects" class="btn btn-ghost btn-sm">&larr; Back to Projects</button>
+          <span id="editorModeTitle" class="section-title">Edit Project</span>
+        </div>
+
+        <form id="projectForm" class="card form-stack">
+          <input type="hidden" id="editProjectId">
+
+          <div class="form-row-2">
+            <div class="field-group">
+              <label for="editProjectName">Project Name *</label>
+              <input type="text" id="editProjectName" class="input" required placeholder="e.g. SFA, MECH, Madison">
+            </div>
+            <div class="field-group">
+              <label for="editShotPrefix">Shot Prefix</label>
+              <input type="text" id="editShotPrefix" class="input mono" placeholder="e.g. SFA_, mech_, FK_">
+            </div>
+          </div>
+
+          <label class="checkbox-inline">
+            <input type="checkbox" id="editProjectEnabled" checked>
+            <span>Project Enabled</span>
+          </label>
+
+          <!-- Sample File Column Auto-Detector -->
+          <div class="subcard">
+            <div class="subcard-title">Sample CSV / Excel Column Detection</div>
+            <div class="toolbar-compact">
+              <label class="btn btn-secondary btn-sm file-upload-btn">
+                Upload Sample CSV or Excel
+                <input type="file" id="sampleFileInput" accept=".csv,.xlsx,.xls" hidden>
+              </label>
+              <button type="button" id="btnAutoDetectHeaders" class="btn btn-ghost btn-sm" disabled>Automatically Detect Column Headers</button>
+            </div>
+            <div id="sampleStatus" class="muted small">Upload a sample file to inspect worksheets and column headers.</div>
+
+            <div class="form-row-2">
+              <div class="field-group">
+                <label for="editWorksheet">Excel Worksheet</label>
+                <select id="editWorksheetSelect" class="select hidden"></select>
+                <input type="text" id="editWorksheet" class="input" placeholder="Auto (first non-empty)">
+              </div>
+              <div class="field-group">
+                <label for="editHeaderRow">Header Row (0 = Auto)</label>
+                <input type="number" id="editHeaderRow" class="input" min="0" value="0">
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="field-group">
+                <label for="editShotColumn">Shot Name Column *</label>
+                <select id="editShotColumnSelect" class="select hidden"></select>
+                <input type="text" id="editShotColumn" class="input" required placeholder="e.g. Version Name, File Name, Delivery Name">
+              </div>
+              <div class="field-group">
+                <label for="editVersionColumn">Version Column (optional)</label>
+                <select id="editVersionColumnSelect" class="select hidden"></select>
+                <input type="text" id="editVersionColumn" class="input" placeholder="Leave blank if included in shot name">
+              </div>
+            </div>
+          </div>
+
+          <!-- Filename Matching Rules -->
+          <div class="subcard">
+            <div class="card-header-row">
+              <span class="subcard-title">Filename Matching Rules</span>
+              <button type="button" id="btnAddFilenameRule" class="btn btn-ghost btn-sm">+ Add Rule</button>
+            </div>
+            <div id="filenameRulesList" class="rules-stack"></div>
+          </div>
+
+          <!-- Greetings & Extensions -->
+          <div class="subcard">
+            <div class="subcard-title">Greeting &amp; Formatting</div>
+            <div class="field-group">
+              <label for="editDefaultGreeting">Default Greeting</label>
+              <input type="text" id="editDefaultGreeting" class="input" placeholder="Hi Team,">
+            </div>
+            <div class="card-header-row">
+              <span class="small muted">Conditional Greeting Rules (e.g. ABS* &rarr; Hi CO3 Team,)</span>
+              <button type="button" id="btnAddGreetingRule" class="btn btn-ghost btn-sm">+ Add Greeting Rule</button>
+            </div>
+            <div id="greetingRulesList" class="rules-stack"></div>
+
+            <label class="checkbox-inline" style="margin-top:8px;">
+              <input type="checkbox" id="editStripExtensions" checked>
+              <span>Remove .mov and .exr extensions by default</span>
+            </label>
+          </div>
+
+          <!-- Submission Types -->
+          <div class="subcard">
+            <div class="card-header-row">
+              <span class="subcard-title">Submission Types (VFX, VZERO, EXR, etc.)</span>
+              <button type="button" id="btnAddSubmissionType" class="btn btn-ghost btn-sm">+ Add Type</button>
+            </div>
+            <div class="small muted">Available variables: <code>{filename}</code>, <code>{project}</code>, <code>{submission_type}</code>, <code>{shot_count}</code>, <code>{date}</code>, <code>{episode}</code>, <code>{greeting}</code>, <code>{shot_list}</code></div>
+            <div id="submissionTypesList" class="rules-stack"></div>
+          </div>
+
+          <div class="action-bar">
+            <button type="submit" class="btn btn-primary">Save Project</button>
+            <button type="button" id="btnCancelEditProject" class="btn btn-secondary">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </main>
+
+    <!-- SECTION C: SETTINGS -->
+    <main id="tab-settings" class="tab-panel">
+      <section class="card form-stack">
+        <h2>General Settings</h2>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="setAutoDetectOnAttach">
+          <span>Automatically detect attachments when added</span>
+        </label>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="setPreserveSignature">
+          <span>Preserve existing Outlook email signature</span>
+        </label>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="setBlankLineEpisodes">
+          <span>Add one blank line between different episodes</span>
+        </label>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="setStripExtensionsDefault">
+          <span>Remove .mov and .exr extensions by default</span>
+        </label>
+        <div class="field-group">
+          <label for="setDateFormat">Date Format (<code>{date}</code>)</label>
+          <select id="setDateFormat" class="select">
+            <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+            <option value="DD-MM-YYYY">DD-MM-YYYY</option>
+            <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+          </select>
+        </div>
+        <button id="btnSaveGeneralSettings" class="btn btn-primary btn-sm">Save General Settings</button>
+      </section>
+
+      <section class="card form-stack">
+        <h2>Backup &amp; Restore Project Settings</h2>
+        <p class="muted small">Export your project rules, recipients, and templates to a JSON file, or import a backup on another team member's Mac/PC.</p>
+        <div class="action-bar">
+          <button id="btnExportSettings" class="btn btn-secondary btn-sm">Export Settings (JSON)</button>
+          <label class="btn btn-secondary btn-sm file-upload-btn">
+            Import Settings (JSON)
+            <input type="file" id="importSettingsInput" accept=".json" hidden>
+          </label>
+          <button id="btnResetDefaults" class="btn btn-danger btn-sm">Reset Defaults</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Outlook Platform Diagnostics</h2>
+        <div id="diagnosticsBox" class="diag-list small"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="js/xlsx-reader.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/extractor.js"></script>
+  <script src="js/detector.js"></script>
+  <script src="js/template-engine.js"></script>
+  <script src="js/outlook-bridge.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
